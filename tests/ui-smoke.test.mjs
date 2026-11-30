@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+// A minimal DOM facade checks module execution and generated views, not browser layout.
+const classes={add(){},remove(){}};
+const nodes=Object.fromEntries(['#app','#overlay','#toast'].map(k=>[k,{innerHTML:'',textContent:'',classList:classes,querySelector:()=>null,querySelectorAll:()=>[]}]));
+const handlers={};
+globalThis.document={querySelector:s=>nodes[s]||null,body:{classList:classes},activeElement:null,addEventListener:(event,fn)=>handlers[event]=fn};
+globalThis.localStorage={getItem:()=>null,setItem:()=>{}};
+const realTimeout=globalThis.setTimeout;globalThis.setTimeout=()=>0;
+await import('../app/app.mjs');
+// Timers stay stubbed for the generated-view smoke checks.
+function click(dataset){handlers.click({target:{closest:()=>({dataset,disabled:false})}});}
+function change(id,value,checked){handlers.change({target:{id,value,checked,dataset:{}}});}
+test('todas as páginas DHO são geradas sem erro de execução',()=>{for(const page of ['overview','requests','studies','workflow','documents','letters','history','access','settings']){click({page});assert.ok(nodes['#app'].innerHTML.includes('Movimentações'));assert.ok(nodes['#app'].innerHTML.includes('<main'));assert.ok(!nodes['#app'].innerHTML.includes('undefined'));}});
+test('SESMT não exibe decisão DHO nem dados salariais',()=>{change('profile','SESMT');click({open:'MOV-2026-0045'});const html=nodes['#overlay'].innerHTML;assert.ok(html.includes('Beatriz Santos'));assert.ok(html.includes('Registrar liberação ASO'));assert.ok(!html.includes('Informações salariais'));assert.ok(!html.includes('Salvar análise'));click({detailTab:'Documentos'});assert.ok(!nodes['#overlay'].innerHTML.includes('Ficha de movimentação.xlsx'));});
+test('ADP apresenta salário e validação da própria etapa',()=>{change('profile','ADP');click({open:'MOV-2026-0043'});const html=nodes['#overlay'].innerHTML;assert.ok(html.includes('Gabriel Souza'));assert.ok(html.includes('Informações salariais'));assert.ok(html.includes('Confirmar aplicação'));assert.ok(!html.includes('Salvar análise'));});
+test('requisitante não abre chamado de outro solicitante',()=>{change('profile','REQUISITANTE');click({open:'MOV-2026-0047'});assert.equal(nodes['#overlay'].innerHTML,'');assert.ok(nodes['#toast'].textContent.includes('indisponível'));click({open:'MOV-2026-0048'});assert.ok(nodes['#overlay'].innerHTML.includes('Lucas Andrade'));});
+test('DHO sem permissão administrativa não visualiza esses processos',()=>{change('profile','demo-dho-operacional');click({page:'requests'});assert.ok(!nodes['#app'].innerHTML.includes('Camila Ribeiro'));click({open:'MOV-2026-0047'});assert.equal(nodes['#overlay'].innerHTML,'');});
+test('mesa de análise edita o estudo e requisições acompanha o chamado',()=>{change('profile','DHO');click({page:'requests'});assert.ok(!nodes['#app'].innerHTML.includes('id="analysis-form"'));click({open:'MOV-2026-0048'});assert.ok(nodes['#overlay'].innerHTML.includes('Abrir na mesa de análise'));click({action:'analysis-tab'});assert.equal(nodes['#overlay'].innerHTML,'');assert.ok(nodes['#app'].innerHTML.includes('id="analysis-form"'));assert.ok(nodes['#app'].innerHTML.includes('<textarea name="opinion"'));assert.ok(nodes['#app'].innerHTML.includes('Salvar rascunho'));assert.ok(nodes['#app'].innerHTML.includes('Aprovar estudo'));click({open:'MOV-2026-0042'});assert.ok(!nodes['#overlay'].innerHTML.includes('Abrir na mesa de análise'));});
+test('filas de área distinguem tarefas abertas e concluídas independentemente do chamado',()=>{change('profile','PCO');click({page:'requests'});assert.ok(nodes['#app'].innerHTML.includes('Marcos Teixeira'));assert.ok(!nodes['#app'].innerHTML.includes('Beatriz Santos'));click({queue:'Concluídas pela área'});assert.ok(nodes['#app'].innerHTML.includes('Gabriel Souza'));assert.ok(nodes['#app'].innerHTML.includes('Etapa concluída'));click({queue:'Com pendência'});assert.ok(nodes['#app'].innerHTML.includes('Thiago Mendes'));assert.ok(nodes['#app'].innerHTML.includes('Aguardar realização e liberação do ASO'));});
